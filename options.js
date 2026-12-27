@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, normalizeDomain, sanitizeDomains, sanitizePrompts } from "./defaults.js";
+import { DEFAULT_SETTINGS, loadSettings, normalizeDomain, updateSettings } from "./defaults.js";
 import { renderImpact, setupShareImpact } from "./impact.js";
 
 const REDIRECT_ENGINES = ["ecosia.org", "oceanhero.today"];
@@ -41,8 +41,16 @@ function isRedirectEngine(domain) {
   );
 }
 
-async function saveState() {
-  await chrome.storage.sync.set(state);
+// Saves a change and shows the result. Returns false if there was nothing to save.
+async function changeSettings(getPatch) {
+  const { saved, settings } = await updateSettings(getPatch);
+  state = settings;
+  render();
+  return saved;
+}
+
+async function refreshState() {
+  state = await loadSettings();
 }
 
 function renderList(listElement, values, onRemove) {
@@ -71,60 +79,69 @@ function render() {
   elements.toggleImageSearch.checked = state.imageSearchEnabled;
 
   renderList(elements.domainList, state.blockedDomains, async (value) => {
-    state.blockedDomains = state.blockedDomains.filter((domain) => domain !== value);
-    await saveState();
-    render();
+    await changeSettings((current) => ({
+      blockedDomains: current.blockedDomains.filter((domain) => domain !== value)
+    }));
   });
 
   renderList(elements.promptList, state.prompts, async (value) => {
-    state.prompts = state.prompts.filter((prompt) => prompt !== value);
-    await saveState();
-    render();
+    await changeSettings((current) => ({
+      prompts: current.prompts.filter((prompt) => prompt !== value)
+    }));
   });
 }
 
+// Returns false if the domain was already on the list.
+function addDomain(domain) {
+  return changeSettings((current) =>
+    current.blockedDomains.includes(domain)
+      ? null
+      : { blockedDomains: [...current.blockedDomains, domain].sort() }
+  );
+}
+
+async function setEngine(key, active) {
+  const saved = await changeSettings((current) => {
+    const engines = {
+      ecosiaEnabled: current.ecosiaEnabled,
+      oceanHeroEnabled: current.oceanHeroEnabled,
+      [key]: active
+    };
+    return engines.ecosiaEnabled || engines.oceanHeroEnabled ? engines : null;
+  });
+  if (!saved) showMessage("At least one search engine must be active. :-)");
+}
+
 async function setup() {
-  const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
-  state = {
-    enabled: Boolean(stored.enabled),
-    ecosiaEnabled: stored.ecosiaEnabled !== false,
-    oceanHeroEnabled: stored.oceanHeroEnabled !== false,
-    imageSearchEnabled: Boolean(stored.imageSearchEnabled),
-    blockedDomains: sanitizeDomains(stored.blockedDomains),
-    prompts: sanitizePrompts(stored.prompts)
-  };
+  await refreshState();
+
+  chrome.storage.onChanged.addListener(async (changes, area) => {
+    if (area !== "sync") return;
+    try {
+      await refreshState();
+      render();
+    } catch (error) {
+      console.error("Mindful Block: failed to refresh settings", error);
+    }
+  });
 
   elements.enabledToggle.addEventListener("change", async () => {
-    state.enabled = elements.enabledToggle.checked;
-    await saveState();
-    showMessage(state.enabled ? "Calm Guard enabled." : "Calm Guard paused.", "info");
+    const enabled = elements.enabledToggle.checked;
+    await changeSettings(() => ({ enabled }));
+    showMessage(enabled ? "Calm Guard enabled." : "Calm Guard paused.", "info");
   });
 
-  elements.toggleEcosia.addEventListener("change", async () => {
-    const nextEcosia = elements.toggleEcosia.checked;
-    if (!nextEcosia && !state.oceanHeroEnabled) {
-      elements.toggleEcosia.checked = true;
-      showMessage("At least one search engine must be active. :-)");
-      return;
-    }
-    state.ecosiaEnabled = nextEcosia;
-    await saveState();
+  elements.toggleEcosia.addEventListener("change", () => {
+    setEngine("ecosiaEnabled", elements.toggleEcosia.checked);
   });
 
-  elements.toggleOceanHero.addEventListener("change", async () => {
-    const nextOceanHero = elements.toggleOceanHero.checked;
-    if (!nextOceanHero && !state.ecosiaEnabled) {
-      elements.toggleOceanHero.checked = true;
-      showMessage("At least one search engine must be active. :-)");
-      return;
-    }
-    state.oceanHeroEnabled = nextOceanHero;
-    await saveState();
+  elements.toggleOceanHero.addEventListener("change", () => {
+    setEngine("oceanHeroEnabled", elements.toggleOceanHero.checked);
   });
 
   elements.toggleImageSearch.addEventListener("change", async () => {
-    state.imageSearchEnabled = elements.toggleImageSearch.checked;
-    await saveState();
+    const imageSearchEnabled = elements.toggleImageSearch.checked;
+    await changeSettings(() => ({ imageSearchEnabled }));
   });
 
   elements.domainForm.addEventListener("submit", async (event) => {
@@ -140,15 +157,11 @@ async function setup() {
       return;
     }
 
-    if (state.blockedDomains.includes(domain)) {
+    if (!(await addDomain(domain))) {
       showMessage("Domain already in block list. :-)");
       return;
     }
-
-    state.blockedDomains = [...state.blockedDomains, domain].sort();
     elements.domainInput.value = "";
-    await saveState();
-    render();
   });
 
   elements.promptForm.addEventListener("submit", async (event) => {
@@ -160,15 +173,14 @@ async function setup() {
       return;
     }
 
-    if (state.prompts.includes(prompt)) {
+    const added = await changeSettings((current) =>
+      current.prompts.includes(prompt) ? null : { prompts: [prompt, ...current.prompts] }
+    );
+    if (!added) {
       showMessage("Search idea already exists.");
       return;
     }
-
-    state.prompts = [prompt, ...state.prompts];
     elements.promptInput.value = "";
-    await saveState();
-    render();
   });
 
   setupShareImpact(elements.shareImpact, showMessage);

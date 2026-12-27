@@ -137,6 +137,34 @@ export function sanitizeDomains(domains) {
     : [];
 }
 
+// Reads the current settings from sync storage, filling in defaults for missing keys.
+export async function loadSettings() {
+  const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+  const oceanHeroEnabled = stored.oceanHeroEnabled !== false;
+  return {
+    enabled: Boolean(stored.enabled),
+    // Two synced devices can each turn off a different engine. Fall back to Ecosia,
+    // as redirect.js does, so at least one engine is always active.
+    ecosiaEnabled: stored.ecosiaEnabled !== false || !oceanHeroEnabled,
+    oceanHeroEnabled,
+    imageSearchEnabled: Boolean(stored.imageSearchEnabled),
+    blockedDomains: sanitizeDomains(stored.blockedDomains),
+    prompts: sanitizePrompts(stored.prompts)
+  };
+}
+
+// Applies one settings change at a time across all open extension pages, always
+// based on the latest saved settings. `getPatch` receives those settings and
+// returns only the keys to save, or null to leave everything as it is.
+export function updateSettings(getPatch) {
+  return navigator.locks.request("mindful-block-settings", async () => {
+    const current = await loadSettings();
+    const patch = getPatch(current);
+    if (patch) await chrome.storage.sync.set(patch);
+    return { saved: Boolean(patch), settings: { ...current, ...patch } };
+  });
+}
+
 export function hasOwn(settings, key) {
   return Object.prototype.hasOwnProperty.call(settings, key);
 }
