@@ -113,7 +113,7 @@ It is part of the **Calm & Fluffy** brand — a newsletter whose logo is a smili
 | Browser | Minimum version | Reason |
 |---------|----------------|--------|
 | Chrome / Chromium | any MV3-capable | No restrictions beyond MV3 support |
-| Firefox | **128.0** | `declarativeNetRequest` redirect rules require host permissions granted via install prompt (FF 127+); dual `service_worker` + `scripts` background keys need FF 121+; 128 is the first version where both are stable together |
+| Firefox | **140.0** | `data_collection_permissions` in the manifest is supported from FF 140. The other requirements are older: `declarativeNetRequest` redirects need host permissions granted via the install prompt (FF 127+), and dual `service_worker` + `scripts` background keys need FF 121+ |
 
 **Store slugs / IDs**
 

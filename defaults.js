@@ -137,6 +137,19 @@ export function sanitizeDomains(domains) {
     : [];
 }
 
+// Reads the current settings from sync storage, filling in defaults for missing keys.
+export async function loadSettings() {
+  const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+  return {
+    enabled: Boolean(stored.enabled),
+    ecosiaEnabled: stored.ecosiaEnabled !== false,
+    oceanHeroEnabled: stored.oceanHeroEnabled !== false,
+    imageSearchEnabled: Boolean(stored.imageSearchEnabled),
+    blockedDomains: sanitizeDomains(stored.blockedDomains),
+    prompts: sanitizePrompts(stored.prompts)
+  };
+}
+
 export function hasOwn(settings, key) {
   return Object.prototype.hasOwnProperty.call(settings, key);
 }

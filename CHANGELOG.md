@@ -4,6 +4,21 @@ All notable changes to Mindful Block are documented here, grouped by version.
 
 ---
 
+## [1.3.2] — 2026-12-27
+
+Calm Guard now stays paused when you pause it. If the setup page was still open in another tab, changing something there could quietly switch Calm Guard back on or undo your latest edits.
+
+### Fixed
+- Calm Guard turning itself back on after being paused, when a setting was changed on a page that was already open
+- Changes to Sites to avoid, Search ideas and Search engines being undone by edits made on another open page
+- "Dismiss" on the review nudge now counts from the moment you click it
+
+### Changed
+- The popup and setup page now update straight away when settings change elsewhere
+- Documentation now lists the correct minimum Firefox version: 140
+
+---
+
 ## [1.3.1] — 2026-06-15
 
 A small patch to tighten up a few labels and tooltips — no functional changes.

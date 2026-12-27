@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, normalizeDomain, sanitizeDomains, sanitizePrompts } from "./defaults.js";
+import { DEFAULT_SETTINGS, loadSettings, normalizeDomain } from "./defaults.js";
 import { renderImpact, setupShareImpact } from "./impact.js";
 
 const REDIRECT_ENGINES = ["ecosia.org", "oceanhero.today"];
@@ -41,8 +41,15 @@ function isRedirectEngine(domain) {
   );
 }
 
-async function saveState() {
-  await chrome.storage.sync.set(state);
+// Only write the settings that changed. Writing all of `state` could overwrite
+// newer changes made in the popup, the options page or on another device.
+async function saveSettings(patch) {
+  Object.assign(state, patch);
+  await chrome.storage.sync.set(patch);
+}
+
+async function refreshState() {
+  state = await loadSettings();
 }
 
 function renderList(listElement, values, onRemove) {
@@ -71,33 +78,35 @@ function render() {
   elements.toggleImageSearch.checked = state.imageSearchEnabled;
 
   renderList(elements.domainList, state.blockedDomains, async (value) => {
-    state.blockedDomains = state.blockedDomains.filter((domain) => domain !== value);
-    await saveState();
+    await refreshState();
+    await saveSettings({ blockedDomains: state.blockedDomains.filter((domain) => domain !== value) });
     render();
   });
 
   renderList(elements.promptList, state.prompts, async (value) => {
-    state.prompts = state.prompts.filter((prompt) => prompt !== value);
-    await saveState();
+    await refreshState();
+    await saveSettings({ prompts: state.prompts.filter((prompt) => prompt !== value) });
     render();
   });
 }
 
 async function setup() {
-  const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
-  state = {
-    enabled: Boolean(stored.enabled),
-    ecosiaEnabled: stored.ecosiaEnabled !== false,
-    oceanHeroEnabled: stored.oceanHeroEnabled !== false,
-    imageSearchEnabled: Boolean(stored.imageSearchEnabled),
-    blockedDomains: sanitizeDomains(stored.blockedDomains),
-    prompts: sanitizePrompts(stored.prompts)
-  };
+  await refreshState();
+
+  chrome.storage.onChanged.addListener(async (changes, area) => {
+    if (area !== "sync") return;
+    try {
+      await refreshState();
+      render();
+    } catch (error) {
+      console.error("Mindful Block: failed to refresh settings", error);
+    }
+  });
 
   elements.enabledToggle.addEventListener("change", async () => {
-    state.enabled = elements.enabledToggle.checked;
-    await saveState();
-    showMessage(state.enabled ? "Calm Guard enabled." : "Calm Guard paused.", "info");
+    const enabled = elements.enabledToggle.checked;
+    await saveSettings({ enabled });
+    showMessage(enabled ? "Calm Guard enabled." : "Calm Guard paused.", "info");
   });
 
   elements.toggleEcosia.addEventListener("change", async () => {
@@ -107,8 +116,7 @@ async function setup() {
       showMessage("At least one search engine must be active. :-)");
       return;
     }
-    state.ecosiaEnabled = nextEcosia;
-    await saveState();
+    await saveSettings({ ecosiaEnabled: nextEcosia });
   });
 
   elements.toggleOceanHero.addEventListener("change", async () => {
@@ -118,13 +126,11 @@ async function setup() {
       showMessage("At least one search engine must be active. :-)");
       return;
     }
-    state.oceanHeroEnabled = nextOceanHero;
-    await saveState();
+    await saveSettings({ oceanHeroEnabled: nextOceanHero });
   });
 
   elements.toggleImageSearch.addEventListener("change", async () => {
-    state.imageSearchEnabled = elements.toggleImageSearch.checked;
-    await saveState();
+    await saveSettings({ imageSearchEnabled: elements.toggleImageSearch.checked });
   });
 
   elements.domainForm.addEventListener("submit", async (event) => {
@@ -140,14 +146,14 @@ async function setup() {
       return;
     }
 
+    await refreshState();
     if (state.blockedDomains.includes(domain)) {
       showMessage("Domain already in block list. :-)");
       return;
     }
 
-    state.blockedDomains = [...state.blockedDomains, domain].sort();
     elements.domainInput.value = "";
-    await saveState();
+    await saveSettings({ blockedDomains: [...state.blockedDomains, domain].sort() });
     render();
   });
 
@@ -160,14 +166,14 @@ async function setup() {
       return;
     }
 
+    await refreshState();
     if (state.prompts.includes(prompt)) {
       showMessage("Search idea already exists.");
       return;
     }
 
-    state.prompts = [prompt, ...state.prompts];
     elements.promptInput.value = "";
-    await saveState();
+    await saveSettings({ prompts: [prompt, ...state.prompts] });
     render();
   });
 
